@@ -77,6 +77,8 @@ def mguk_torque(soc, ot_state, alpha, beta, actual_rpm, deploy_map, dt, lap_harv
     p_max = 120000.0  # Maximum power in Watts (120 kW regulation limit)
     max_energy = 4000000.0  # 4 MJ capacity per lap
     w = actual_rpm * (np.pi / 30.0)  # Convert RPM to rad/s
+    if w <= 1e-6:
+        return 0.0, 0.0
     eff = 0.95  # Electrical/Mechanical efficiency
     max_harvest_lap = 2000000
     
@@ -112,24 +114,15 @@ def mguk_torque(soc, ot_state, alpha, beta, actual_rpm, deploy_map, dt, lap_harv
     # Triggers only with throttle input and available energy
     # ==========================================
     elif alpha > 0 and soc > 0:
-        if ot_state == 1:
-            p_deploy = p_max
-        else:
-            p_deploy = deploy_map * p_max
+        p_target = p_max if ot_state == 1 else deploy_map * p_max
+        p_elec_limit = min(p_target, soc / dt)
 
-        required_energy = p_deploy * dt
-        
+        t_mguk = min((p_elec_limit * eff) / w, 200.0)
 
-        if soc < required_energy:
-            deployed_energy = soc
-            p_deploy = deployed_energy / dt 
-        else:
-            deployed_energy = required_energy
+        # Recalcular la energía real extraída a partir del torque efectivo entregado
+        p_elec_real = (t_mguk * w) / eff
+        deployed_energy = min(soc, p_elec_real * dt)
 
-
-        theoretical_t_mguk = (p_deploy * eff) / w
-        t_mguk = min(theoretical_t_mguk, 200.0) # Cap the maximum output due to rules and safety
-        
         return float(t_mguk), float(-deployed_energy)
 
     # ==========================================
